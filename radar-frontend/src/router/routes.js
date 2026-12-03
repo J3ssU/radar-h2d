@@ -7,6 +7,7 @@ const routes = [
     children: [
       { path: '', component: () => import('@/pages/DashboardPage.vue') },
       { path: 'cobranza', component: () => import('@/pages/CobranzaPage.vue') },
+      { path: 'inventario', component: () => import('@/pages/InventarioPage.vue') },
       {
         path: 'usuarios',
         component: () => import('@/pages/UsuariosPage.vue'),

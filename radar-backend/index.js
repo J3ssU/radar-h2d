@@ -14,6 +14,7 @@ app.use(express.json());
 // Rutas
 app.use('/api/auth', auth);
 app.use('/api/usuarios', usuarios);
+app.use('/api/inventario', exigirSesion, require('./routes/inventario'));
 app.use('/api/dashboard', exigirSesion, require('./routes/dashboard'));
 
 // Ruta de prueba

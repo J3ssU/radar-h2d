@@ -1,0 +1,52 @@
+{
+  "name": "Radar H2D · Inventario GPS",
+  "short_name": "Radar H2D",
+  "description": "Inventario de equipos GPS con búsqueda y escaneo de IMEI.",
+  "start_url": "/",
+  "scope": "/",
+  "id": "/",
+  "orientation": "portrait",
+  "background_color": "#f4f6f8",
+  "theme_color": "#203864",
+  "display_override": ["fullscreen", "minimal-ui"],
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icons/icon-128x128.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-256x256.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-384x384.png",
+      "sizes": "384x384",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/icon-monochrome-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "monochrome"
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 import { cerrarSesion, renovarToken, sesion } from '@/utils/sesion'
 
-export const RAIZ = 'http://localhost:3000/api'
+export const RAIZ = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/$/, '')
 
-// `modulo` es la parte de la ruta tras /api: 'dashboard' (por defecto) o 'usuarios'
+// `modulo` es la parte de la ruta tras /api: 'dashboard' (por defecto), 'usuarios' o 'inventario'.
 export function urlApi(ruta, params = {}, modulo = 'dashboard') {
   const url = new URL(`${RAIZ}/${modulo}${ruta}`)
   for (const [k, v] of Object.entries(params)) if (v) url.searchParams.set(k, v)
@@ -27,7 +27,11 @@ export async function fetchApi(url, opciones = {}) {
 
 async function leerRespuesta(r) {
   const cuerpo = r.status === 204 ? {} : await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(cuerpo.error || `El servidor respondió ${r.status}`)
+  if (!r.ok)
+    throw Object.assign(new Error(cuerpo.error || `El servidor respondió ${r.status}`), {
+      status: r.status,
+      detalles: cuerpo,
+    })
   return cuerpo
 }
 
@@ -39,6 +43,16 @@ export async function post(ruta, datos, modulo) {
   return leerRespuesta(
     await fetchApi(urlApi(ruta, {}, modulo), {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datos),
+    }),
+  )
+}
+
+export async function put(ruta, datos, modulo) {
+  return leerRespuesta(
+    await fetchApi(urlApi(ruta, {}, modulo), {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(datos),
     }),
