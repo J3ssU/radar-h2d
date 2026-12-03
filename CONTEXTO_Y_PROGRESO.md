@@ -1,6 +1,6 @@
 # Radar H2D — Contexto, progreso y siguientes pasos
 
-Actualizado: 02/12/2026
+Actualizado: 03/12/2026
 
 ## 1. Qué es el proyecto
 
@@ -20,13 +20,17 @@ Equipo de 2 integrantes, SCRUM con sprints semanales, entrega objetivo: noviembr
 | Backend (`radar-backend`) | Node.js + Express, librería `pg` |
 | Base de datos | Supabase (proyecto `Radar_H2D`, id `onmnmuyjlumdxiiusiqr`), esquema `radar` |
 | Repositorio | https://github.com/J3ssU/radar-h2d (rama `main`) |
-| Carpeta local | `C:\Users\j3ss\Desktop\Radar H2D` |
+| Copia original | `C:\Users\j3ss\Desktop\Radar H2D` (con cambios locales preexistentes) |
+| Copia limpia de trabajo | `C:\Users\j3ss\Desktop\Radar H2D Inventario` (rama remota `main`; usada para probar los cambios recientes) |
 
 Cómo correrlo en local:
 
 1. `git pull`
 2. Backend: `cd radar-backend` → `npm start` (usa `DATABASE_URL` del `.env`, ver `.env.example`; escucha en `http://localhost:3000`)
-3. Frontend: `cd radar-frontend` → `npx quasar dev` (abre en `http://localhost:9000`)
+3. Frontend normal: `cd radar-frontend` → `npm run dev`.
+4. PWA: `cd radar-frontend` → `npm run dev:pwa` (en esta configuración abre en `http://localhost:9200`). Instalar también dependencias PWA con `cd src-pwa` → `npm install`.
+5. Desde un teléfono en la misma Wi-Fi, abrir la URL de red que muestra Quasar. Configurar `QCLI_API_URL=http://<IP-de-la-PC>:3000/api` en `radar-frontend/.env` y `CORS_ORIGIN=http://<IP-de-la-PC>:<puerto-frontend>` en `radar-backend/.env`. Si se cambia `.env`, reiniciar el proceso que lee esa variable.
+6. La cámara funciona en contexto seguro: localhost en la PC o HTTPS. Una URL HTTP con IP local permite probar el dashboard y la captura manual, pero el navegador del teléfono bloquea la cámara; para escanear desde móvil se requiere servir la PWA por HTTPS.
 
 ## 3. Base de datos (esquema `radar`)
 
@@ -42,7 +46,7 @@ Estados de renovación 2026 (`estado_renovacion_2026`): RENOVADO (311), COBRAR (
 Detalles técnicos relevantes:
 
 - "Hoy" se calcula en hora de La Paz: `(now() at time zone 'America/La_Paz')::date` (Supabase está en UTC).
-- **Seguridad:** RLS activado en las 6 tablas. El rol `anon` no tiene privilegios sobre el esquema `radar`. El backend entra con `DATABASE_URL` (rol postgres, que ignora RLS). Cuando se agregue login habrá que crear políticas.
+- **Seguridad:** RLS está activado en las tablas del esquema. El backend usa `radar_app` y fija las claims de Supabase Auth en cada transacción; las políticas RLS validan el rol y la sesión.
 
 ## 4. Lo que ya está hecho
 
@@ -89,6 +93,27 @@ Detalles técnicos relevantes:
 - Pruebas: `cd radar-backend` y `npm test` (18 pruebas, incluidas las de sesión y roles).
 - La parte de base (roles, funciones, políticas RLS) se creó fuera de las migraciones del repositorio; conviene exportarla a `radar-backend/migrations/` para poder reinstalar.
 
+### Cron diario de estados contractuales — activo en Supabase; código en `main`
+- La migración `radar-backend/migrations/002_estados_contrato_diarios.sql` agrega `estado_contrato`, lo inicializa y programa Supabase Cron (`pg_cron`) a las 00:05 de La Paz.
+- Los valores son `Sin fecha`, `Vencido`, `Por vencer` (hasta 30 días) y `Vigente`; el mismo estado se recalcula inmediatamente cuando se inserta o cambia `fecha_fin_contrato`.
+- Este estado es independiente de pagos, `estado_credito` y `estado_renovacion_*`. No modifica pagos ni fechas de vencimiento.
+- La migración ya está aplicada en Supabase. Verificado: pg_cron 1.6.4, job activo a las 04:05 UTC, trigger instalado y 0 filas desactualizadas tras la carga inicial.
+- El backend del repositorio ahora lee el estado persistido (`r.estado_contrato`) en panel y cobranza, en vez de recalcularlo dentro de cada consulta.
+- El código está publicado en GitHub; falta desplegar la versión nueva del backend en el hosting que se use. No se publicó/deployó ningún servidor durante esta tarea.
+
+### Inventario de equipos con escáner IMEI — código en `main`, permisos aplicados en Supabase
+- Nueva pantalla `/inventario`, con búsqueda manual y lectura de códigos por cámara usando ZXing; requiere HTTPS (o localhost) para acceder a la cámara.
+- Permite consultar IMEI, crear equipo y editar datos de cliente/equipo/vehículo. Como no existe tabla `clientes`, las sugerencias agrupan datos de clientes existentes en `registros_gps` por documento (o nombre si falta documento).
+- Si el IMEI ya aparece, la pantalla presenta los equipos coincidentes y pide confirmación antes de guardar; se permite continuar, según la decisión del usuario.
+- Fechas e importe del contrato solo se capturan al crear. La edición no los cambia: las renovaciones deben pasar por la acción que registra historial.
+- Las altas y ediciones registran usuario, correo y valores anteriores/nuevos en `radar.historial_equipos`, dentro de la misma transacción que cambia el equipo.
+- Se agregó el modo PWA de Quasar, manifiesto/iconos, rutas y llamadas de API autenticadas. El lector puede consultar; admin y cobrador pueden crear y editar.
+- Quasar v3 expone variables `QCLI_*` al cliente por defecto. `QCLI_API_URL` configura la API; el valor local por defecto sigue siendo `http://localhost:3000/api`.
+- En Supabase ya existían la tabla de auditoría `historial_equipos` y la migración `inventario_alta_edicion_equipos`. Se aplicaron y verificaron permisos RLS/SQL necesarios mediante las migraciones locales `003_inventario_imei.sql` y `004_historial_inventario.sql`; `radar_app` tiene permisos de tabla y secuencias.
+- El código está publicado en GitHub `main`; la base de datos está preparada. No se hicieron altas/ediciones de prueba en la base.
+- Prueba manual del usuario: pudo iniciar sesión y abrir dashboard e inventario desde la laptop y el teléfono por la LAN. La cámara se habilitó en `localhost`; por IP local sobre HTTP el navegador del teléfono la bloquea, como se espera. Queda probar el escaneo y altas/ediciones de punta a punta; cámara móvil requiere HTTPS.
+- No se ejecutaron las suites de pruebas ni se desplegó el backend/frontend en un hosting durante esta ronda.
+
 ### Código compartido
 `src/utils/` (`api.js`, `formato.js`, `contacto.js`, `estados.js`) y `src/components/FichaEquipo.vue`.
 
@@ -115,7 +140,7 @@ Detalles técnicos relevantes:
 2. **Cobranza para FREMAR** a partir de `historial_mensual` (FALTA PAGAR / FALTA PAGAR 2), una vez confirmado el significado.
 3. **Limpieza de datos pendiente** (sección 6).
 4. **Login con Supabase Auth: completado** (ver sección 4). Falta exportar a migraciones la parte de base y crear las cuentas reales del equipo (hoy hay dos cuentas de prueba).
-5. **Inventario con escáner de IMEI por cámara** (PWA para móvil).
+5. **Inventario con escáner de IMEI por cámara: implementado en GitHub `main` y preparado en Supabase.** Falta validar alta/edición con datos de prueba y ofrecer HTTPS si se usará la cámara desde el teléfono.
 6. **Pagos por QR** (QR Simple interbancario) con webhook que acredite el pago y renueve el contrato.
-7. **Cron diario** para actualizar estados y vencimientos.
+7. **Cron diario de estados contractuales: activo en Supabase y código actualizado en GitHub `main`; pendiente desplegar el backend actualizado.**
 8. **Despliegue** (backend y frontend) y pruebas finales.

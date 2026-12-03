@@ -14,10 +14,8 @@ const SUCURSAL = `coalesce(case upper(trim(r.sucursal)) when '4TO AN ILLO' then 
 const OPERADOR = `coalesce(upper(trim(r.operador)), 'Sin operador')`;
 const CREDITO = `coalesce(r.estado_credito, 'Sin estado')`;
 const RENOVACION = `(case when r.estado_renovacion_2026 in ('RENOVADO','NO RENOVO','COBRAR') then r.estado_renovacion_2026 else 'Sin dato' end)`;
-const ESTADO = `(case when r.fecha_fin_contrato is null then 'Sin fecha'
-                      when r.fecha_fin_contrato < ${HOY} then 'Vencido'
-                      when r.fecha_fin_contrato <= ${HOY} + 30 then 'Por vencer'
-                      else 'Vigente' end)`;
+// Estado contractual persistido y recalculado por pg_cron; no representa pagos.
+const ESTADO = 'r.estado_contrato';
 
 const VENC = {
   proximos: `r.fecha_fin_contrato >= ${HOY}`,
