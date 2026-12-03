@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
+import { RAIZ_API } from '@/utils/config'
 
 const CLAVE = 'radar-sesion'
-const RAIZ = 'http://localhost:3000/api'
 
 function leer() {
   try {
@@ -36,7 +36,7 @@ export function cerrarSesion() {
 }
 
 async function pedir(ruta, opciones = {}) {
-  const r = await fetch(`${RAIZ}${ruta}`, {
+  const r = await fetch(`${RAIZ_API}${ruta}`, {
     ...opciones,
     headers: { 'Content-Type': 'application/json', ...opciones.headers },
   })

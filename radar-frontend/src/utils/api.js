@@ -1,6 +1,7 @@
 import { cerrarSesion, renovarToken, sesion } from '@/utils/sesion'
+import { RAIZ_API } from '@/utils/config'
 
-export const RAIZ = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/$/, '')
+export const RAIZ = RAIZ_API
 
 // `modulo` es la parte de la ruta tras /api: 'dashboard' (por defecto), 'usuarios' o 'inventario'.
 export function urlApi(ruta, params = {}, modulo = 'dashboard') {
