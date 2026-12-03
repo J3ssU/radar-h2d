@@ -13,7 +13,7 @@ pnpm install
 quasar dev
 ```
 
-For the mobile PWA, configure `VITE_API_URL` in a local `.env` file using
+For the mobile PWA, configure `QCLI_API_URL` in a local `.env` file using
 `.env.example` as a template. In production it must point to the HTTPS backend
 URL, and the backend's `CORS_ORIGIN` must allow the deployed frontend origin.
 The camera requires HTTPS (or localhost).
