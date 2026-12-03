@@ -1,10 +1,17 @@
 const routes = [
+  { path: '/login', component: () => import('@/pages/LoginPage.vue') },
   {
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
+    meta: { requiereSesion: true },
     children: [
       { path: '', component: () => import('@/pages/DashboardPage.vue') },
       { path: 'cobranza', component: () => import('@/pages/CobranzaPage.vue') },
+      {
+        path: 'usuarios',
+        component: () => import('@/pages/UsuariosPage.vue'),
+        meta: { soloAdmin: true },
+      },
     ],
   },
 

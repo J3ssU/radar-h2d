@@ -197,6 +197,7 @@
         <template #body-cell-acciones="props">
           <q-td :props="props">
             <q-btn
+              v-if="puedeRenovar"
               flat
               dense
               no-caps
@@ -230,7 +231,8 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import FichaEquipo from '@/components/FichaEquipo.vue'
-import { get, urlApi } from '@/utils/api'
+import { descargar, get } from '@/utils/api'
+import { puedeRenovar } from '@/utils/sesion'
 import { bs, fecha, fmt, titulo } from '@/utils/formato'
 import { placaValida, telDudoso, telUsable, whatsapp } from '@/utils/contacto'
 import { RENOVACION } from '@/utils/estados'
@@ -320,15 +322,11 @@ function elegir(k) {
 async function exportar() {
   exportando.value = true
   try {
-    const r = await fetch(urlApi('/cobranza.csv', paramsTabla()))
-    if (!r.ok) throw new Error(`El servidor respondió ${r.status}`)
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(await r.blob())
-    a.download = `radar-cobranza-${seg.value}-${new Date().toLocaleDateString('sv-SE')}.csv`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    await descargar(
+      '/cobranza.csv',
+      paramsTabla(),
+      `radar-cobranza-${seg.value}-${new Date().toLocaleDateString('sv-SE')}.csv`,
+    )
   } catch (err) {
     error.value = `No se pudo exportar. ${err.message}`
   } finally {

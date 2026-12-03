@@ -12,6 +12,9 @@
             {{ equipo.nombre_cliente || 'Cliente sin nombre' }} ·
             {{ equipo.placa || equipo.imei || 'Sin placa' }}
           </div>
+          <div class="text-caption text-grey-8">
+            Quedará registrado a nombre de {{ sesion?.email }}.
+          </div>
           <div>Vencimiento actual: {{ fecha(equipo.fecha_fin_contrato) || 'Sin fecha' }}</div>
           <q-banner v-if="error" class="bg-red-1 text-negative" role="alert">{{ error }}</q-banner>
           <q-input
@@ -34,15 +37,6 @@
             label="Año de renovación"
             :options="[2025, 2026, 2027, 2028]"
             :disable="guardando"
-          />
-          <q-input
-            v-model="responsable"
-            outlined
-            label="Responsable"
-            maxlength="100"
-            :disable="guardando"
-            hint="Nombre declarado manualmente; todavía no hay inicio de sesión."
-            :rules="[(v) => v.trim().length >= 2 || 'Indica tu nombre']"
           />
           <q-input
             v-model="motivo"
@@ -75,13 +69,13 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { post } from '@/utils/api'
+import { sesion } from '@/utils/sesion'
 import { fecha } from '@/utils/formato'
 
 const props = defineProps({ modelValue: Boolean, equipo: { type: Object, required: true } })
 const emit = defineEmits(['update:modelValue', 'renovado'])
 const fin = ref('')
 const anio = ref(2026)
-const responsable = ref('')
 const motivo = ref('')
 const hoy = ref('')
 const error = ref('')
@@ -109,7 +103,6 @@ async function guardar() {
     await post(`/equipos/${id}/renovar`, {
       fecha_fin_nueva: fin.value,
       anio: anio.value,
-      responsable: responsable.value,
       motivo: motivo.value,
       version: props.equipo.version,
     })

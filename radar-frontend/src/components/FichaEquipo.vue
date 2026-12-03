@@ -30,6 +30,7 @@
             >Renovación guardada correctamente.</q-banner
           >
           <q-btn
+            v-if="puedeRenovar"
             color="primary"
             icon="event_repeat"
             label="Renovar contrato"
@@ -149,7 +150,8 @@
 import { computed, ref, watch } from 'vue'
 import { get } from '@/utils/api'
 import RenovarContrato from '@/components/RenovarContrato.vue'
-import { bs, fecha, limpio } from '@/utils/formato'
+import { puedeRenovar } from '@/utils/sesion'
+import { bs, fecha, limpio, momento } from '@/utils/formato'
 import { telDudoso, whatsapp } from '@/utils/contacto'
 import { COLOR_ESTADO, CREDITO } from '@/utils/estados'
 
@@ -170,7 +172,6 @@ const error = ref('')
 const ficha = ref(null)
 const renovacionAbierta = ref(false)
 const exito = ref(false)
-const momento = (valor) => new Date(valor).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })
 async function alRenovar(id) {
   emit('renovado', id)
   await abrir(id)

@@ -2,15 +2,19 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const pool = require('./db');
+const { exigirSesion } = require('./auth');
+const { auth, usuarios } = require('./routes/acceso');
 
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(cors({ origin: 'http://localhost:9000' }));
+app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:9000' }));
 app.use(express.json());
 
 // Rutas
-app.use('/api/dashboard', require('./routes/dashboard'));
+app.use('/api/auth', auth);
+app.use('/api/usuarios', usuarios);
+app.use('/api/dashboard', exigirSesion, require('./routes/dashboard'));
 
 // Ruta de prueba
 app.get('/', (req, res) => {

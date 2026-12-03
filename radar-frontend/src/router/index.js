@@ -7,6 +7,7 @@ import {
 } from 'vue-router'
 
 import routes from './routes.js'
+import { esAdmin, haySesionActiva, verificarSesion } from '@/utils/sesion'
 
 /*
  * If not building with SSR mode, you can
@@ -32,6 +33,19 @@ export default defineRouter((/* { store, ssrContext } */) => {
     // quasar.conf.js -> build -> vueRouterMode
     // quasar.conf.js -> build -> publicPath
     history: createHistory(import.meta.env.QUASAR_VUE_ROUTER_BASE),
+  })
+
+  // La sesión guardada se comprueba una vez al abrir la app (rol vigente, cuenta no desactivada).
+  let verificada = false
+  Router.beforeEach(async (to) => {
+    if (!verificada && haySesionActiva.value) {
+      verificada = true
+      await verificarSesion()
+    }
+    if (to.matched.some((r) => r.meta.requiereSesion) && !haySesionActiva.value)
+      return { path: '/login', query: to.fullPath === '/' ? {} : { volver: to.fullPath } }
+    if (to.path === '/login' && haySesionActiva.value) return { path: '/' }
+    if (to.matched.some((r) => r.meta.soloAdmin) && !esAdmin.value) return { path: '/' }
   })
 
   return Router

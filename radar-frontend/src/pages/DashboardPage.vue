@@ -218,7 +218,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import FichaEquipo from '@/components/FichaEquipo.vue'
-import { get, urlApi } from '@/utils/api'
+import { descargar, get } from '@/utils/api'
 import { fecha, fmt } from '@/utils/formato'
 import { COLOR_ESTADO, CREDITO, RENOVACION } from '@/utils/estados'
 
@@ -328,15 +328,11 @@ function limpiarFiltros() {
 async function exportar() {
   exportando.value = true
   try {
-    const r = await fetch(urlApi('/equipos.csv', paramsTabla()))
-    if (!r.ok) throw new Error(`El servidor respondió ${r.status}`)
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(await r.blob())
-    a.download = `radar-equipos-${new Date().toLocaleDateString('sv-SE')}.csv`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    await descargar(
+      '/equipos.csv',
+      paramsTabla(),
+      `radar-equipos-${new Date().toLocaleDateString('sv-SE')}.csv`,
+    )
   } catch (err) {
     error.value = `No se pudo exportar. ${err.message}`
   } finally {

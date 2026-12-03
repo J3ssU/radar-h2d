@@ -1,6 +1,6 @@
 # Radar H2D — Contexto, progreso y siguientes pasos
 
-Actualizado: 17/11/2026
+Actualizado: 02/12/2026
 
 ## 1. Qué es el proyecto
 
@@ -79,6 +79,16 @@ Detalles técnicos relevantes:
 - Pruebas: `cd radar-backend` y `npm test`; integración opcional en PowerShell: `$env:RUN_DB_TESTS='1'; npm test; Remove-Item Env:RUN_DB_TESTS`.
 - La migración se aplica antes del backend en otras instalaciones; en este Supabase ya está aplicada. Implementación incluida en el repositorio junto con la migración y las pruebas.
 
+### Login y roles — implementado (pendiente de configurar en cada instalación)
+- Inicio de sesión con Supabase Auth (correo y contraseña) a través del backend: `POST /api/auth/login`, `/api/auth/refresh`, `GET /api/auth/me`. Las pantallas y el panel exigen sesión; el token se renueva solo.
+- Roles ya definidos en la base (`radar.usuarios`): **admin** (todo y gestión de usuarios), **cobrador** (consulta y renueva) y **lector** (solo consulta). Cuentas desactivadas o sin rol reciben 403.
+- El backend se conecta con el rol de base `radar_app` y, en cada petición, fija el usuario de la sesión (`request.jwt.claims`) dentro de la transacción. Así las reglas RLS de la base protegen los datos aunque falle una comprobación del backend.
+- Renovar contrato: el responsable ya no se escribe a mano; sale de la sesión (`usuario_id`, correo e `identidad_verificada = true`). Solo admin y cobrador ven el botón.
+- Pantalla **Usuarios** (solo admin): cambiar rol o desactivar usando `radar.asignar_acceso`. Las cuentas nuevas se crean y confirman antes en Supabase → Authentication.
+- Configuración del backend (`.env`, ver `.env.example`): `DATABASE_URL` con el usuario `radar_app`, `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`.
+- Pruebas: `cd radar-backend` y `npm test` (18 pruebas, incluidas las de sesión y roles).
+- La parte de base (roles, funciones, políticas RLS) se creó fuera de las migraciones del repositorio; conviene exportarla a `radar-backend/migrations/` para poder reinstalar.
+
 ### Código compartido
 `src/utils/` (`api.js`, `formato.js`, `contacto.js`, `estados.js`) y `src/components/FichaEquipo.vue`.
 
@@ -104,7 +114,7 @@ Detalles técnicos relevantes:
 1. **Acción "Renovar" con historial de cambios: completada.** Ver sección 4. Queda asociar responsable a Supabase Auth cuando exista login y validar con el negocio qué año debe marcar cada renovación.
 2. **Cobranza para FREMAR** a partir de `historial_mensual` (FALTA PAGAR / FALTA PAGAR 2), una vez confirmado el significado.
 3. **Limpieza de datos pendiente** (sección 6).
-4. **Login con Supabase Auth.** Después habrá que crear políticas RLS y dejar de depender del rol postgres en el backend.
+4. **Login con Supabase Auth: completado** (ver sección 4). Falta exportar a migraciones la parte de base y crear las cuentas reales del equipo (hoy hay dos cuentas de prueba).
 5. **Inventario con escáner de IMEI por cámara** (PWA para móvil).
 6. **Pagos por QR** (QR Simple interbancario) con webhook que acredite el pago y renueve el contrato.
 7. **Cron diario** para actualizar estados y vencimientos.

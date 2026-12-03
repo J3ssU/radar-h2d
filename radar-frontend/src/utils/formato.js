@@ -17,3 +17,5 @@ export const titulo = (s) =>
   String(s || '')
     .toLowerCase()
     .replace(/(^|\s)\S/g, (m) => m.toUpperCase())
+export const momento = (valor) =>
+  valor ? new Date(valor).toLocaleString('es-BO', { timeZone: 'America/La_Paz' }) : ''

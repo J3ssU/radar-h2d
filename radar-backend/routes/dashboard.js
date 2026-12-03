@@ -1,6 +1,6 @@
 const express = require('express');
-const pool = require('../db');
 const { renovar } = require('../services/renovaciones');
+const { exigirRol } = require('../auth');
 
 const router = express.Router();
 
@@ -89,7 +89,7 @@ router.get('/', async (req, res) => {
   const ORG = `($1::text is null or o.nombre = $1)`;
   try {
     const [resumen, meses, credito, renovacion, orgs] = await Promise.all([
-      pool.query(
+      req.db.query(
         `select count(*)::int as equipos,
                 count(distinct nullif(trim(r.documento_cliente), ''))::int as clientes,
                 count(*) filter (where r.fecha_fin_contrato < ${HOY})::int as pasada,
@@ -99,7 +99,7 @@ router.get('/', async (req, res) => {
          ${FROM} where ${ORG}`,
         [org]
       ),
-      pool.query(
+      req.db.query(
         `select to_char(date_trunc('month', r.fecha_fin_contrato), 'YYYY-MM') as mes, count(*)::int as n
          ${FROM}
          where ${ORG}
@@ -108,9 +108,9 @@ router.get('/', async (req, res) => {
          group by 1 order by 1`,
         [org]
       ),
-      pool.query(`select ${CREDITO} as k, count(*)::int as n ${FROM} where ${ORG} group by 1 order by 2 desc`, [org]),
-      pool.query(`select ${RENOVACION} as k, count(*)::int as n ${FROM} where ${ORG} group by 1 order by 2 desc`, [org]),
-      pool.query(`select o.nombre as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
+      req.db.query(`select ${CREDITO} as k, count(*)::int as n ${FROM} where ${ORG} group by 1 order by 2 desc`, [org]),
+      req.db.query(`select ${RENOVACION} as k, count(*)::int as n ${FROM} where ${ORG} group by 1 order by 2 desc`, [org]),
+      req.db.query(`select o.nombre as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
     ]);
     res.json({
       resumen: resumen.rows[0],
@@ -128,9 +128,9 @@ router.get('/', async (req, res) => {
 router.get('/filtros', async (req, res) => {
   try {
     const [sucursales, operadores, creditos] = await Promise.all([
-      pool.query(`select ${SUCURSAL} as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
-      pool.query(`select ${OPERADOR} as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
-      pool.query(`select ${CREDITO} as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
+      req.db.query(`select ${SUCURSAL} as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
+      req.db.query(`select ${OPERADOR} as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
+      req.db.query(`select ${CREDITO} as k, count(*)::int as n ${FROM} group by 1 order by 2 desc`),
     ]);
     res.json({ sucursales: sucursales.rows, operadores: operadores.rows, creditos: creditos.rows });
   } catch (e) {
@@ -145,8 +145,8 @@ router.get('/equipos', async (req, res) => {
   const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
   try {
     const [total, filas] = await Promise.all([
-      pool.query(`select count(*)::int as n ${FROM}${where}`, params),
-      pool.query(
+      req.db.query(`select count(*)::int as n ${FROM}${where}`, params),
+      req.db.query(
         `select r.id, r.nombre_cliente as cliente, r.placa, r.imei, o.nombre as org,
                 r.fecha_fin_contrato::text as fin, ${ESTADO} as estado
          ${FROM}${where} ${ordenar(req.query)}
@@ -171,7 +171,7 @@ const celda = (v) => {
 router.get('/equipos.csv', async (req, res) => {
   const { where, params } = filtrar(req.query);
   try {
-    const { rows } = await pool.query(
+    const { rows } = await req.db.query(
       `select o.nombre as org, r.nombre_cliente, r.documento_cliente, r.telefono_1, r.telefono_2,
               r.placa, r.imei, r.sim, ${OPERADOR} as operador, ${SUCURSAL} as sucursal,
               r.fecha_fin_contrato::text as fin, ${ESTADO} as estado, ${CREDITO} as credito,
@@ -197,7 +197,7 @@ router.get('/equipos/:id', async (req, res) => {
   if (!/^\d{1,12}$/.test(req.params.id)) return res.status(400).json({ error: 'Identificador no válido' });
   const id = req.params.id;
   try {
-    const { rows } = await pool.query(
+    const { rows } = await req.db.query(
       `select r.id, r.xmin::text as version, o.nombre as org, r.nombre_cliente, r.documento_cliente, r.telefono_1, r.telefono_2,
               r.imei, r.sim, ${OPERADOR} as operador, r.modelo_gps, r.estado_gps,
               r.tipo_vehiculo, r.modelo_vehiculo, r.placa, r.chasis, r.motor,
@@ -216,13 +216,13 @@ router.get('/equipos/:id', async (req, res) => {
     const doc = (ficha.documento_cliente || '').trim();
 
     const [historial, otros, renovaciones] = await Promise.all([
-      pool.query(
+      req.db.query(
         `select etiqueta_mes as mes, valor_original as valor
          from radar.historial_mensual where registro_id = $1 order by posicion_columna`,
         [id]
       ),
       doc
-        ? pool.query(
+        ? req.db.query(
             `select r.id, r.placa, r.imei, r.fecha_fin_contrato::text as fin, ${ESTADO} as estado
              from radar.registros_gps r
              where trim(r.documento_cliente) = $1 and r.id <> $2
@@ -230,7 +230,7 @@ router.get('/equipos/:id', async (req, res) => {
             [doc, id]
           )
         : { rows: [] },
-      pool.query(`select id, creado_en, responsable, identidad_verificada, motivo, anio,
+      req.db.query(`select id, creado_en, responsable, identidad_verificada, motivo, anio,
                          fecha_fin_anterior::text, fecha_fin_nueva::text, estado_anterior, estado_nuevo
                   from radar.historial_renovaciones where registro_id = $1
                   order by creado_en desc, id desc`, [id]),
@@ -241,9 +241,9 @@ router.get('/equipos/:id', async (req, res) => {
   }
 });
 
-router.post('/equipos/:id/renovar', async (req, res) => {
+router.post('/equipos/:id/renovar', exigirRol('admin', 'cobrador'), async (req, res) => {
   try {
-    const resultado = await renovar(pool, req.params.id, req.body);
+    const resultado = await renovar(req.db, req.params.id, req.body, req.usuario);
     res.status(201).json(resultado);
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message });
@@ -309,12 +309,12 @@ router.get('/cobranza', async (req, res) => {
   const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
   try {
     const [resumen, filas] = await Promise.all([
-      pool.query(
+      req.db.query(
         `select ${SEG_CASE} as k, count(*)::int as n, coalesce(sum(r.importe_contrato), 0)::float8 as monto
          ${FROM} where ${base} and ${SEG_CASE} is not null group by 1`,
         params
       ),
-      pool.query(
+      req.db.query(
         `select r.id, r.nombre_cliente as cliente, r.documento_cliente as documento,
                 r.telefono_1 as tel1, r.telefono_2 as tel2, r.placa, o.nombre as org,
                 r.fecha_fin_contrato::text as fin, (r.fecha_fin_contrato - ${HOY})::int as dias,
@@ -343,7 +343,7 @@ router.get('/cobranza.csv', async (req, res) => {
   const { cond, params } = filtrarCobranza(req.query);
   cond.push(seg ? SEG_COND[seg] : `${SEG_CASE} is not null`);
   try {
-    const { rows } = await pool.query(
+    const { rows } = await req.db.query(
       `select ${SEG_CASE} as segmento, r.nombre_cliente, r.documento_cliente, r.telefono_1, r.telefono_2,
               r.placa, o.nombre as org, r.fecha_fin_contrato::text as fin,
               (r.fecha_fin_contrato - ${HOY})::int as dias, r.importe_contrato, ${RENOVACION} as renov
