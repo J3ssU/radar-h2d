@@ -11,7 +11,7 @@
     "lint:check": "prettier \"**/*.{js,vue,css,scss,html,md,json}\" --ignore-path .gitignore && eslint -c ./eslint.config.js \"./src*/**/*.{js,cjs,mjs,vue}\"",
     "dev": "quasar dev",
     "build": "quasar build",
-    "dev:pwa": "quasar dev -m pwa -H 127.0.0.1",
+    "dev:pwa": "quasar dev -m pwa -H localhost",
     "build:pwa": "quasar build -m pwa",
     "postinstall": "quasar prepare --silent"
   },
