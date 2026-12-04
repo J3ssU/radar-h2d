@@ -96,6 +96,16 @@ BEGIN
   ) THEN RAISE EXCEPTION 'Falta politica de lectura de demo'; END IF;
 
   IF NOT EXISTS(
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='radar' AND tablename='cuarentena_demo_20261202'
+      AND policyname='lectura_cuarentena_operativa' AND cmd='SELECT'
+      AND roles=ARRAY['radar_app']::name[]
+      AND position('admin' in lower(qual))>0
+      AND position('cobrador' in lower(qual))>0
+      AND position('lector' in lower(qual))=0
+  ) THEN RAISE EXCEPTION 'La cuarentena no esta limitada a admin/cobrador'; END IF;
+
+  IF NOT EXISTS(
     SELECT 1 FROM radar.bcp_configuracion
     WHERE clave='RADAR_H2D_ANUAL' AND modo='PRUEBAS'
       AND NOT pagos_reales_habilitados AND NOT banco_autorizado

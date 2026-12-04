@@ -20,13 +20,19 @@ No interpretar `estado_renovacion='COBRAR'` como una deuda verificada.
   `radar.personalizar_demo_qr_bcp` y `radar.confirmar_manual_demo_qr_bcp`;
 - RLS y privilegios restringidos a `radar_app`.
 
+La migración posterior `007_restringir_lectura_cuarentena.sql` limita la
+lectura de cuarentena a los roles de aplicación `admin` y `cobrador`; `lector`
+no obtiene filas.
+
 ### Fuente oficial y registro en Supabase
 
 La fuente versionada oficial de esta estructura es
 `radar-backend/migrations/006_bcp_anualidades_y_demo.sql`. En el historial del
 proyecto `Radar_H2D`, la migración ya figura registrada como
 `20261204183208 / 006_bcp_anualidades_y_demo`. **No volver a aplicar ni volver
-a registrar 006** en ese proyecto.
+a registrar 006** en ese proyecto. El cambio de acceso a cuarentena también
+está registrado como `20261204184642 / 007_restringir_lectura_cuarentena`;
+tampoco volver a aplicar 007 allí.
 
 El historial también conserva tres migraciones BCP previas, aplicadas por
 separado antes de consolidar la fuente versionada:
@@ -37,7 +43,7 @@ separado antes de consolidar la fuente versionada:
 
 Son entradas históricas distintas; no son otra copia de 006 ni deben
 reproducirse sobre la base actual. Para cambios futuros, crear una migración
-nueva (007, luego 008, etc.) y dejar inmutables los archivos ya registrados.
+nueva (008, luego 009, etc.) y dejar inmutables los archivos ya registrados.
 El historial de Supabase indica qué se aplicó; el archivo SQL del repositorio
 es la fuente versionada para revisar y reconstruir la estructura.
 
@@ -56,12 +62,13 @@ listo para cobrar por tener solo las tablas.
    base de pruebas independiente**.
 2. Cargar un entorno de prueba que contenga esquema base, datos ficticios y
    roles/usuarios de prueba; aplicar 000-005 en el orden previsto.
-3. En `radar-backend`, aplicar 006 con un cliente `psql` y una conexión de
-   migración configurada **fuera del repositorio**:
+3. En `radar-backend`, aplicar 006 y luego 007 con un cliente `psql` y una
+   conexión de migración configurada **fuera del repositorio**:
 
    ```powershell
    # En PowerShell, desde radar-backend; variable de entorno configurada privadamente.
    psql "$env:MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ".\migrations\006_bcp_anualidades_y_demo.sql"
+   psql "$env:MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ".\migrations\007_restringir_lectura_cuarentena.sql"
    ```
 
 4. Ejecutar `psql "$env:MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ".\verificaciones\verificar_bcp.sql"`
@@ -163,10 +170,11 @@ base de prueba separada.
 - El historial remoto ya registra 006 con el nombre y versión indicados
   arriba; no hice una segunda aplicación. La tabla de cuarentena conserva sus
   224 registros en este proyecto; esa información no está incluida en 006.
-- **Observación de permisos:** la política `lectura_cuarentena_operativa`
-  permite leer la cuarentena cuando `rol_actual()` no es nulo, lo que incluye
-  el rol `lector`. La vista de candidatos sí limita la consulta a `admin` y
-  `cobrador`, pero conviene decidir si la tabla de cuarentena también debe
-  excluir a `lector` y añadir esa comprobación al verificador de staging.
-- Sigue pendiente validar 000–006 en una base de staging independiente y
+- La migración 007 restringe `lectura_cuarentena_operativa` a `admin` y
+  `cobrador` y figura registrada en Supabase como
+  `20261204184642 / 007_restringir_lectura_cuarentena`. No se modificaron ni
+  eliminaron filas de cuarentena. El verificador de solo lectura comprueba la
+  condición; la prueba de staging consulta la tabla con RLS bajo `radar_app`
+  para admin, cobrador y lector.
+- Sigue pendiente validar 000–007 en una base de staging independiente y
   ejecutar allí `test_bcp_roles_staging.sql` y las pruebas de punta a punta.

@@ -4,6 +4,17 @@
 -- Requiere rol de migraciones para cambiar radar.usuarios y llamar funciones.
 BEGIN;
 
+-- Guarda identidades para probar RLS bajo el mismo rol de conexión de la API.
+SELECT set_config('bcp.test.admin_id',(
+  SELECT user_id::text FROM radar.usuarios WHERE rol='admin' AND activo ORDER BY user_id LIMIT 1
+),true);
+SELECT set_config('bcp.test.cobrador_id',(
+  SELECT user_id::text FROM radar.usuarios WHERE rol='cobrador' AND activo ORDER BY user_id LIMIT 1
+),true);
+SELECT set_config('bcp.test.cuarentena_count',(
+  SELECT count(*)::text FROM radar.cuarentena_demo_20261202
+),true);
+
 DO $test$
 DECLARE
   v_admin uuid;
@@ -13,8 +24,8 @@ DECLARE
   v_registro bigint;
   v_periodo smallint;
 BEGIN
-  SELECT user_id INTO v_admin FROM radar.usuarios WHERE rol='admin' AND activo LIMIT 1;
-  SELECT user_id INTO v_cobrador FROM radar.usuarios WHERE rol='cobrador' AND activo LIMIT 1;
+  SELECT user_id INTO v_admin FROM radar.usuarios WHERE rol='admin' AND activo ORDER BY user_id LIMIT 1;
+  SELECT user_id INTO v_cobrador FROM radar.usuarios WHERE rol='cobrador' AND activo ORDER BY user_id LIMIT 1;
   IF v_admin IS NULL OR v_cobrador IS NULL THEN
     RAISE EXCEPTION 'Sembrar cuentas admin y cobrador en la BASE DE PRUEBAS';
   END IF;
@@ -81,14 +92,38 @@ BEGIN
   -- No se ejecuta confirmacion positiva: solo tras verificar realmente BCP.
 END $test$;
 
+-- RLS de cuarentena como radar_app para los roles que deben conservar acceso.
+SET LOCAL ROLE radar_app;
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub',current_setting('bcp.test.admin_id'))::text,true);
+DO $rls_admin$
+BEGIN
+  IF current_setting('bcp.test.cuarentena_count')::integer < 1 THEN
+    RAISE EXCEPTION 'Sembrar al menos una fila ficticia de cuarentena en staging';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM radar.cuarentena_demo_20261202) THEN
+    RAISE EXCEPTION 'Admin no puede leer la cuarentena con RLS';
+  END IF;
+END $rls_admin$;
+
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub',current_setting('bcp.test.cobrador_id'))::text,true);
+DO $rls_cobrador$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM radar.cuarentena_demo_20261202) THEN
+    RAISE EXCEPTION 'Cobrador no puede leer la cuarentena con RLS';
+  END IF;
+END $rls_cobrador$;
+RESET ROLE;
+
 -- Simular temporalmente rol lector; la transaccion completa se revierte.
 UPDATE radar.usuarios SET rol='lector'
-WHERE user_id=(SELECT user_id FROM radar.usuarios WHERE rol='cobrador' AND activo LIMIT 1);
+WHERE user_id=current_setting('bcp.test.cobrador_id')::uuid;
 
 DO $test$
 DECLARE v_id uuid; v_sql text; v_resultado text;
 BEGIN
- SELECT user_id INTO v_id FROM radar.usuarios WHERE rol='lector' AND activo LIMIT 1;
+ v_id:=current_setting('bcp.test.cobrador_id')::uuid;
  IF v_id IS NULL THEN RAISE EXCEPTION 'No hay usuario lector para prueba'; END IF;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_id::text)::text,true);
  IF radar.rol_actual() IS DISTINCT FROM 'lector' THEN RAISE EXCEPTION 'Lector no reconocido'; END IF;
@@ -107,14 +142,29 @@ BEGIN
  END LOOP;
 END $test$;
 
+-- Prueba lector con RLS efectiva como radar_app, no como rol de migraciones.
+SET LOCAL ROLE radar_app;
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub',current_setting('bcp.test.cobrador_id'))::text,true);
+DO $rls_lector$
+BEGIN
+  IF radar.rol_actual() IS DISTINCT FROM 'lector' THEN
+    RAISE EXCEPTION 'La identidad de prueba no tiene rol lector';
+  END IF;
+  IF EXISTS (SELECT 1 FROM radar.cuarentena_demo_20261202) THEN
+    RAISE EXCEPTION 'Lector puede leer datos de cuarentena';
+  END IF;
+END $rls_lector$;
+RESET ROLE;
+
 -- Simular temporalmente desactivación de cuenta.
 UPDATE radar.usuarios SET activo=false
-WHERE user_id=(SELECT user_id FROM radar.usuarios WHERE rol='lector' AND activo LIMIT 1);
+WHERE user_id=current_setting('bcp.test.cobrador_id')::uuid;
 
 DO $test$
 DECLARE v_id uuid; v_sql text; v_resultado text;
 BEGIN
- SELECT user_id INTO v_id FROM radar.usuarios WHERE rol='lector' AND NOT activo LIMIT 1;
+ v_id:=current_setting('bcp.test.cobrador_id')::uuid;
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_id::text)::text,true);
  IF radar.rol_actual() IS NOT NULL THEN RAISE EXCEPTION 'Cuenta desactivada debe dar rol NULL'; END IF;
  FOREACH v_sql IN ARRAY ARRAY[
