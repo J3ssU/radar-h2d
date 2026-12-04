@@ -62,6 +62,7 @@ SELECT r.id AS registro_id, r.organizacion_id, r.nombre_cliente, r.imei,
        'BOB'::text AS moneda, 'PENDIENTE_REVISION_Y_APROBACION'::text AS preparacion
 FROM radar.bcp_configuracion cfg
 JOIN radar.registros_gps r ON r.organizacion_id=cfg.organizacion_id
+JOIN radar.organizaciones org ON org.id=r.organizacion_id
 CROSS JOIN LATERAL(
   VALUES (2025::smallint,r.estado_renovacion_2025),
          (2026::smallint,r.estado_renovacion_2026),
@@ -70,6 +71,7 @@ CROSS JOIN LATERAL(
 ) p(periodo,estado_renovacion)
 WHERE cfg.clave='RADAR_H2D_ANUAL'
   AND cfg.organizacion_id IS NOT NULL
+  AND upper(btrim(org.nombre)) <> 'FREMAR'
   AND (SELECT radar.rol_actual()) IN ('admin','cobrador')
   AND p.periodo=ANY(cfg.periodos_habilitados)
   AND r.importe_contrato>0 AND r.importe_contrato<=cfg.monto_maximo_bs
@@ -100,6 +102,13 @@ BEGIN
  WHERE clave='RADAR_H2D_ANUAL' FOR SHARE;
  IF NOT FOUND OR v_cfg.organizacion_id IS NULL THEN
     RAISE EXCEPTION 'BCP sin organizacion configurada' USING ERRCODE='22023';
+ END IF;
+ -- FREMAR factura recargas de Bs 20/22,50. Nunca habilitar QR anual aquí,
+ -- aunque alguien cambie la organización de la configuración por error.
+ IF EXISTS(SELECT 1 FROM radar.organizaciones o
+           WHERE o.id=v_cfg.organizacion_id AND upper(btrim(o.nombre))='FREMAR') THEN
+    RAISE EXCEPTION 'Los importes FREMAR se facturan; QR anual prohibido'
+      USING ERRCODE='22023';
  END IF;
  IF p_periodo IS NULL OR NOT(p_periodo=ANY(v_cfg.periodos_habilitados)) THEN
     RAISE EXCEPTION 'Periodo anual no habilitado' USING ERRCODE='22023';
