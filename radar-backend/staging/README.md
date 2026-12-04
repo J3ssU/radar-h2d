@@ -64,6 +64,9 @@ Con el administrador SQL de STAGING:
 
     psql "$env:STAGING_MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "radar-backend/verificaciones/verificar_bcp.sql"
     psql "$env:STAGING_MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "radar-backend/verificaciones/test_bcp_roles_staging.sql"
+    psql "$env:STAGING_MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "radar-backend/verificaciones/test_bcp_config_staging.sql"
+
+La prueba adicional confirma que cambiar organización, año y límite modifica los candidatos, pero FREMAR sigue siempre excluida de los QR.
 
 La prueba de roles ensaya admin, cobrador, lector, sin rol y cuenta
 deshabilitada. Genera un borrador y cambia temporalmente el rol lector,
