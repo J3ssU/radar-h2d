@@ -8,7 +8,15 @@ const { auth, usuarios } = require('./routes/acceso');
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:9000' }));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // La app solo se sirve desde localhost para la presentación local.
+      if (!origin || origin === 'http://localhost:9200') return callback(null, true);
+      return callback(new Error(`Origen no permitido por CORS: ${origin}`));
+    },
+  }),
+);
 app.use(express.json());
 
 // Rutas
@@ -29,6 +37,6 @@ pool
   .catch((err) => console.error('No se pudo conectar a Supabase:', err.message));
 
 // Iniciar servidor
-app.listen(port, () => {
+app.listen(port, '127.0.0.1', () => {
   console.log(`Servidor corriendo en http://localhost:${port}`);
 });
