@@ -18,7 +18,7 @@
             dense
             outlined
             label="Renovación anual"
-            :options="[2026, 2027]"
+            :options="periodos"
             @update:model-value="cargar"
           />
         </div>
@@ -103,7 +103,8 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { get, post } from '@/utils/api'
 import DemoPagoBcp from '@/components/DemoPagoBcp.vue'
 const escrituraHabilitada = ref(false)
-const periodo = ref(2026)
+const periodo = ref(null)
+const periodos = ref([])
 let cargaActual = 0
 const total = ref(0)
 const filas = ref([])
@@ -144,6 +145,7 @@ function seleccionar(_evt, fila) {
   limpiarQR()
 }
 async function cargar() {
+  if (periodo.value == null) return
   const carga = ++cargaActual
   cargando.value = true
   error.value = ''
@@ -193,7 +195,12 @@ onMounted(async () => {
   try {
     const estado = await get('/estado', {}, 'pagos')
     escrituraHabilitada.value = estado.escritura_habilitada === true
-    await cargar()
+    periodos.value = Array.isArray(estado.periodos_habilitados)
+      ? estado.periodos_habilitados.filter((p) => Number.isInteger(p) && p >= 2025 && p <= 2028)
+      : []
+    periodo.value = periodos.value.includes(2026) ? 2026 : (periodos.value[0] ?? null)
+    if (periodo.value != null) await cargar()
+    else error.value = 'No hay periodos BCP configurados. Solicita al administrador aplicar la migración 008.'
   } catch (e) {
     error.value = e.message
   }

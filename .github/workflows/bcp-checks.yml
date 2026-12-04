@@ -1,0 +1,49 @@
+name: RADAR H2D - verificacion de cambios BCP
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'radar-backend/**'
+      - 'radar-frontend/**'
+      - '.github/workflows/bcp-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Tests backend (sin banco ni secretos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: radar-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: radar-backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  frontend:
+    name: Lint y build del frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: radar-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: radar-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint:check
+      - run: npm run build

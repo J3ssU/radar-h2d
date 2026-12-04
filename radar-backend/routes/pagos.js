@@ -16,11 +16,42 @@ function errorSeguro(res, err) {
   return res.status(500).json({ error: 'No se pudo completar la operación.' })
 }
 
-router.get('/estado', (_req, res) => res.json({ modo: 'PRUEBAS', escritura_habilitada: process.env.BCP_BORRADORES_HABILITADOS === 'true', pagos_reales_habilitados: false }))
+// En caso de no haber aplicado 008, no habilita escrituras (fail closed).
+async function leerConfiguracion(req) {
+  const { rows } = await req.db.query(
+    `SELECT organizacion_id, monto_maximo_bs, periodos_habilitados
+       FROM radar.bcp_configuracion WHERE clave='RADAR_H2D_ANUAL'`
+  )
+  return rows[0] || null
+}
+
+router.get('/estado', async (req, res) => {
+  try {
+    const cfg = await leerConfiguracion(req)
+    return res.json({
+      modo: 'PRUEBAS',
+      escritura_habilitada: process.env.BCP_BORRADORES_HABILITADOS === 'true'
+        && cfg?.organizacion_id != null,
+      pagos_reales_habilitados: false,
+      configuracion_pendiente: cfg?.organizacion_id == null,
+      periodos_habilitados: cfg?.periodos_habilitados || [],
+      monto_maximo_bs: cfg?.monto_maximo_bs ?? null,
+    })
+  } catch (e) {
+    // Al desplegar código antes de migración, la falta de columnas/privilegios
+    // no puede habilitar cobros. El navegador recibirá estado bloqueado.
+    if (e.code === '42703' || e.code === '42501' || e.code === '42P01') {
+      return res.json({ modo: 'PRUEBAS', escritura_habilitada: false,
+        pagos_reales_habilitados: false, configuracion_pendiente: true,
+        periodos_habilitados: [] })
+    }
+    return errorSeguro(res, e)
+  }
+})
 
 router.get('/candidatos', async (req, res) => {
   const periodo = Number(req.query.periodo || 2026)
-  if (![2026, 2027].includes(periodo)) return res.status(400).json({ error: 'Periodo no válido.' })
+  if (!Number.isInteger(periodo) || periodo < 2025 || periodo > 2028) return res.status(400).json({ error: 'Periodo no válido.' })
   try {
     const [total, listado] = await Promise.all([
       req.db.query(
@@ -57,10 +88,16 @@ router.post('/borradores', async (req, res) => {
   if (process.env.BCP_BORRADORES_HABILITADOS !== 'true') return res.status(403).json({ error: 'Los borradores están en solo lectura. Su creación requiere autorización.' })
   const registroId = String(req.body?.registro_id ?? '')
   const periodo = Number(req.body?.periodo)
-  if (!/^[1-9]\d{0,12}$/.test(registroId) || ![2026, 2027].includes(periodo)) {
+  if (!/^[1-9]\d{0,12}$/.test(registroId) || !Number.isInteger(periodo) || periodo < 2025 || periodo > 2028) {
     return res.status(400).json({ error: 'Registro o periodo no válido.' })
   }
   try {
+    // Bloqueo adicional en backend si no se ha aplicado 008 o falta configurar
+    // organización/periodos; SQL también valida estos datos dentro del RPC.
+    const cfg = await leerConfiguracion(req)
+    if (!cfg || cfg.organizacion_id == null || !cfg.periodos_habilitados?.includes(periodo)) {
+      return res.status(403).json({ error: 'Configuración BCP incompleta o período no habilitado.' })
+    }
     const { rows: candidatos } = await req.db.query('SELECT registro_id FROM radar.v_bcp_candidatos_anuales WHERE registro_id=$1::bigint AND periodo=$2::smallint', [registroId, periodo])
     if (!candidatos.length) return res.status(422).json({ error: 'El contrato no es elegible o ya tiene una orden activa.' })
     // La función SQL decide la elegibilidad y copia el importe DIRECTAMENTE

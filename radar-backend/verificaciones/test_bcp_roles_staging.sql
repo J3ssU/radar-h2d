@@ -1,182 +1,108 @@
--- SOLO PARA BASE DE PRUEBAS aislada con cuentas admin + cobrador ACTIVAS.
--- Ejecuta cambios de rol y escrituras transitorias DENTRO de una transaccion
--- que finaliza con ROLLBACK. NO ejecutar esta prueba en PRODUCCION.
--- Requiere rol de migraciones para cambiar radar.usuarios y llamar funciones.
+-- EXCLUSIVAMENTE staging con datos sintéticos y usuarios admin/cobrador/lector.
+-- No requiere SET ROLE radar_app. Verificaciones RLS reales: ver test_bcp_rls_radar_app.sql
+-- No confirma pagos. Modifica temporalmente la cuenta lector y crea un borrador,
+-- luego deshace TODO con ROLLBACK.
 BEGIN;
 
--- Guarda identidades para probar RLS bajo el mismo rol de conexión de la API.
-SELECT set_config('bcp.test.admin_id',(
-  SELECT user_id::text FROM radar.usuarios WHERE rol='admin' AND activo ORDER BY user_id LIMIT 1
-),true);
-SELECT set_config('bcp.test.cobrador_id',(
-  SELECT user_id::text FROM radar.usuarios WHERE rol='cobrador' AND activo ORDER BY user_id LIMIT 1
-),true);
-SELECT set_config('bcp.test.cuarentena_count',(
-  SELECT count(*)::text FROM radar.cuarentena_demo_20261202
-),true);
+DO $guard$
+BEGIN
+ IF (SELECT count(*) FROM radar.cuarentena_demo_20261202 WHERE estado='pendiente')<>224 OR
+    EXISTS (SELECT 1 FROM radar.cuarentena_demo_20261202
+            WHERE coalesce(registro_original->>'staging','false')<>'true') THEN
+   RAISE EXCEPTION 'Entorno no es staging sintético: 224 registros pendientes requeridos';
+ END IF;
+ IF (SELECT count(*) FROM radar.usuarios WHERE rol='admin' AND activo)<1 OR
+    (SELECT count(*) FROM radar.usuarios WHERE rol='cobrador' AND activo)<1 OR
+    (SELECT count(*) FROM radar.usuarios WHERE rol='lector' AND activo)<1 THEN
+   RAISE EXCEPTION 'Crear 3 usuarios staging (admin,cobrador,lector) antes de esta prueba';
+ END IF;
+END $guard$;
 
-DO $test$
+DO $checks$
 DECLARE
   v_admin uuid;
   v_cobrador uuid;
-  v_sql text;
-  v_resultado text;
-  v_registro bigint;
-  v_periodo smallint;
+  v_lector uuid;
+  v_sin_rol uuid := '00000000-0000-4000-8000-0000000000aa'::uuid;
+  v_sql text; v_codigo text;
+  v_registro bigint; v_periodo smallint;
+  v_n_antes integer;
 BEGIN
-  SELECT user_id INTO v_admin FROM radar.usuarios WHERE rol='admin' AND activo ORDER BY user_id LIMIT 1;
-  SELECT user_id INTO v_cobrador FROM radar.usuarios WHERE rol='cobrador' AND activo ORDER BY user_id LIMIT 1;
-  IF v_admin IS NULL OR v_cobrador IS NULL THEN
-    RAISE EXCEPTION 'Sembrar cuentas admin y cobrador en la BASE DE PRUEBAS';
+  SELECT user_id INTO v_admin FROM radar.usuarios WHERE rol='admin' AND activo LIMIT 1;
+  SELECT user_id INTO v_cobrador FROM radar.usuarios WHERE rol='cobrador' AND activo LIMIT 1;
+  SELECT user_id INTO v_lector FROM radar.usuarios WHERE rol='lector' AND activo LIMIT 1;
+
+  -- Ningún rol o cuenta sin alta: debe denegar 3 funciones con 42501.
+  IF EXISTS(SELECT 1 FROM radar.usuarios WHERE user_id=v_sin_rol) THEN
+   RAISE EXCEPTION 'UUID sin rol ya se usa; modificar test';
   END IF;
-
-  -- Identidad presente, pero sin fila/rol en radar.usuarios.
-  IF EXISTS (
-    SELECT 1 FROM radar.usuarios
-    WHERE user_id='00000000-0000-4000-8000-0000000000aa'::uuid
-  ) THEN RAISE EXCEPTION 'La identidad falsa existe'; END IF;
-  PERFORM set_config('request.jwt.claims',
-    '{"sub":"00000000-0000-4000-8000-0000000000aa"}',true);
-  IF radar.rol_actual() IS NOT NULL THEN RAISE EXCEPTION 'El rol inexistente debe ser NULL'; END IF;
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_sin_rol::text)::text,true);
+  IF radar.rol_actual() IS NOT NULL THEN RAISE EXCEPTION 'Debe resultar rol NULL'; END IF;
   FOREACH v_sql IN ARRAY ARRAY[
-    'SELECT radar.crear_borrador_bcp_anual(1995,2026::smallint)',
-    'SELECT radar.personalizar_demo_qr_bcp(''ESTUDIANTE SIN ROL'',''000000000000000'')',
-    'SELECT radar.confirmar_manual_demo_qr_bcp(''TEST-SIN-ROL'',true)'
+    'SELECT radar.crear_borrador_bcp_anual(9001,2026::smallint)',
+    'SELECT radar.personalizar_demo_qr_bcp(''SIN ROL'',''000000000000000'')',
+    'SELECT radar.confirmar_manual_demo_qr_bcp(''REF-SIN-ROL'',true)'
   ] LOOP
-    v_resultado:='SIN_ERROR';
-    BEGIN EXECUTE v_sql;
-    EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_resultado=RETURNED_SQLSTATE; END;
-    IF v_resultado<>'42501' THEN
-      RAISE EXCEPTION 'Sin rol NO fue rechazado con 42501: %, %',v_sql,v_resultado;
-    END IF;
+    v_codigo:='SIN_ERROR';
+    BEGIN EXECUTE v_sql; EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_codigo=RETURNED_SQLSTATE; END;
+    IF v_codigo<>'42501' THEN RAISE EXCEPTION 'NULL no bloqueado: %: %',v_sql,v_codigo; END IF;
   END LOOP;
 
-  -- Cobrador: puede consultar; no puede confirmar ni modificar demo.
-  PERFORM set_config('request.jwt.claims',
-    jsonb_build_object('sub',v_cobrador::text)::text,true);
-  IF radar.rol_actual() IS DISTINCT FROM 'cobrador' THEN RAISE EXCEPTION 'Cobrador no reconocido'; END IF;
+  -- Cobrador: no puede confirmar ni modificar demo; sí crear borrador de staging.
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_cobrador::text)::text,true);
+  IF radar.rol_actual() IS DISTINCT FROM 'cobrador' THEN RAISE EXCEPTION 'Rol cobrador inválido'; END IF;
   FOREACH v_sql IN ARRAY ARRAY[
-    'SELECT radar.personalizar_demo_qr_bcp(''COBRADOR SIN PERMISO'',''000000000000000'')',
-    'SELECT radar.confirmar_manual_demo_qr_bcp(''TEST-COBRADOR'',true)'
+    'SELECT radar.personalizar_demo_qr_bcp(''COBRADOR'',''000000000000000'')',
+    'SELECT radar.confirmar_manual_demo_qr_bcp(''REF-COBRADOR'',true)'
   ] LOOP
-    v_resultado:='SIN_ERROR';
-    BEGIN EXECUTE v_sql;
-    EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_resultado=RETURNED_SQLSTATE; END;
-    IF v_resultado<>'42501' THEN
-      RAISE EXCEPTION 'Cobrador pudo modificar demo: %, %',v_sql,v_resultado;
-    END IF;
+    v_codigo:='SIN_ERROR';
+    BEGIN EXECUTE v_sql; EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_codigo=RETURNED_SQLSTATE; END;
+    IF v_codigo<>'42501' THEN RAISE EXCEPTION 'Cobrador no bloqueado: %: %',v_sql,v_codigo; END IF;
   END LOOP;
-
-  -- Cobrador autorizado a crear SOLO borrador: prueba reversible.
   SELECT registro_id,periodo INTO v_registro,v_periodo
-  FROM radar.v_bcp_candidatos_anuales ORDER BY periodo,registro_id LIMIT 1;
-  IF v_registro IS NOT NULL THEN
-    PERFORM radar.crear_borrador_bcp_anual(v_registro,v_periodo);
-    IF NOT EXISTS (
-      SELECT 1 FROM radar.bcp_ordenes_anuales
-      WHERE registro_id=v_registro AND periodo=v_periodo
-        AND estado='BORRADOR' AND modo='PRUEBAS'
-    ) THEN RAISE EXCEPTION 'Borrador autorizado no generado'; END IF;
-  ELSE
-    RAISE NOTICE 'No hay contratos candidatos en staging; sembrar datos para probar borradores';
+  FROM radar.v_bcp_candidatos_anuales
+  WHERE monto_anual_bs=350 AND periodo=2026 LIMIT 1;
+  IF v_registro IS NULL THEN RAISE EXCEPTION 'Falta contrato sintético elegible de Bs 350'; END IF;
+  SELECT count(*) INTO v_n_antes FROM radar.bcp_ordenes_anuales;
+  PERFORM radar.crear_borrador_bcp_anual(v_registro,v_periodo);
+  IF (SELECT count(*) FROM radar.bcp_ordenes_anuales) <> v_n_antes+1 OR
+     NOT EXISTS(SELECT 1 FROM radar.bcp_ordenes_anuales
+                WHERE registro_id=v_registro AND estado='BORRADOR' AND modo='PRUEBAS' AND monto_bs=350) THEN
+    RAISE EXCEPTION 'Borrador staging incorrecto';
   END IF;
 
-  -- Admin: reconocido y con acceso al registro ficticio.
-  PERFORM set_config('request.jwt.claims',
-    jsonb_build_object('sub',v_admin::text)::text,true);
-  IF radar.rol_actual() IS DISTINCT FROM 'admin' THEN RAISE EXCEPTION 'Admin no reconocido'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM radar.demo_qr_bcp_universidad
-    WHERE codigo='QR-1-BOB-UNIVERSIDAD' AND monto_bs=1) THEN
-    RAISE EXCEPTION 'Falta demo Bs 1';
+  -- Lector: las 3 funciones denegadas.
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_lector::text)::text,true);
+  IF radar.rol_actual() IS DISTINCT FROM 'lector' THEN RAISE EXCEPTION 'Rol lector inválido'; END IF;
+  FOREACH v_sql IN ARRAY ARRAY[
+    'SELECT radar.crear_borrador_bcp_anual(9001,2026::smallint)',
+    'SELECT radar.personalizar_demo_qr_bcp(''LECTOR'',''000000000000000'')',
+    'SELECT radar.confirmar_manual_demo_qr_bcp(''REF-LECTOR'',true)'
+  ] LOOP
+    v_codigo:='SIN_ERROR';
+    BEGIN EXECUTE v_sql; EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_codigo=RETURNED_SQLSTATE; END;
+    IF v_codigo<>'42501' THEN RAISE EXCEPTION 'Lector no bloqueado: %: %',v_sql,v_codigo; END IF;
+  END LOOP;
+
+  -- Cuenta deshabilitada: sin rol. No deja el cambio persistido.
+  UPDATE radar.usuarios SET activo=false WHERE user_id=v_lector;
+  IF radar.rol_actual() IS NOT NULL THEN RAISE EXCEPTION 'Cuenta inactiva tiene rol'; END IF;
+  FOREACH v_sql IN ARRAY ARRAY[
+    'SELECT radar.crear_borrador_bcp_anual(9001,2026::smallint)',
+    'SELECT radar.personalizar_demo_qr_bcp(''INACTIVO'',''000000000000000'')',
+    'SELECT radar.confirmar_manual_demo_qr_bcp(''REF-INACTIVO'',true)'
+  ] LOOP
+    v_codigo:='SIN_ERROR';
+    BEGIN EXECUTE v_sql; EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_codigo=RETURNED_SQLSTATE; END;
+    IF v_codigo<>'42501' THEN RAISE EXCEPTION 'Inactivo no bloqueado: %: %',v_sql,v_codigo; END IF;
+  END LOOP;
+
+  -- Admin autorizado; esta prueba NUNCA finge haber recibido Bs 1 del banco.
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_admin::text)::text,true);
+  IF radar.rol_actual() IS DISTINCT FROM 'admin' THEN RAISE EXCEPTION 'Admin no autorizado'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM radar.demo_qr_bcp_universidad
+                WHERE codigo='QR-1-BOB-UNIVERSIDAD' AND monto_bs=1) THEN
+    RAISE EXCEPTION 'Falta demostración ficticia';
   END IF;
-  -- No se ejecuta confirmacion positiva: solo tras verificar realmente BCP.
-END $test$;
-
--- RLS de cuarentena como radar_app para los roles que deben conservar acceso.
-SET LOCAL ROLE radar_app;
-SELECT set_config('request.jwt.claims',
-  jsonb_build_object('sub',current_setting('bcp.test.admin_id'))::text,true);
-DO $rls_admin$
-BEGIN
-  IF current_setting('bcp.test.cuarentena_count')::integer < 1 THEN
-    RAISE EXCEPTION 'Sembrar al menos una fila ficticia de cuarentena en staging';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM radar.cuarentena_demo_20261202) THEN
-    RAISE EXCEPTION 'Admin no puede leer la cuarentena con RLS';
-  END IF;
-END $rls_admin$;
-
-SELECT set_config('request.jwt.claims',
-  jsonb_build_object('sub',current_setting('bcp.test.cobrador_id'))::text,true);
-DO $rls_cobrador$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM radar.cuarentena_demo_20261202) THEN
-    RAISE EXCEPTION 'Cobrador no puede leer la cuarentena con RLS';
-  END IF;
-END $rls_cobrador$;
-RESET ROLE;
-
--- Simular temporalmente rol lector; la transaccion completa se revierte.
-UPDATE radar.usuarios SET rol='lector'
-WHERE user_id=current_setting('bcp.test.cobrador_id')::uuid;
-
-DO $test$
-DECLARE v_id uuid; v_sql text; v_resultado text;
-BEGIN
- v_id:=current_setting('bcp.test.cobrador_id')::uuid;
- IF v_id IS NULL THEN RAISE EXCEPTION 'No hay usuario lector para prueba'; END IF;
- PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_id::text)::text,true);
- IF radar.rol_actual() IS DISTINCT FROM 'lector' THEN RAISE EXCEPTION 'Lector no reconocido'; END IF;
- IF EXISTS(SELECT 1 FROM radar.v_bcp_candidatos_anuales) THEN
-   RAISE EXCEPTION 'Lector ve candidatos sin autorización';
- END IF;
- FOREACH v_sql IN ARRAY ARRAY[
-    'SELECT radar.crear_borrador_bcp_anual(1995,2026::smallint)',
-    'SELECT radar.personalizar_demo_qr_bcp(''LECTOR BLOQUEADO'',''000000000000000'')',
-    'SELECT radar.confirmar_manual_demo_qr_bcp(''TEST-LECTOR'',true)'
- ] LOOP
-   v_resultado:='SIN_ERROR';
-   BEGIN EXECUTE v_sql;
-   EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_resultado=RETURNED_SQLSTATE; END;
-   IF v_resultado<>'42501' THEN RAISE EXCEPTION 'Lector no rechazado: %, %',v_sql,v_resultado; END IF;
- END LOOP;
-END $test$;
-
--- Prueba lector con RLS efectiva como radar_app, no como rol de migraciones.
-SET LOCAL ROLE radar_app;
-SELECT set_config('request.jwt.claims',
-  jsonb_build_object('sub',current_setting('bcp.test.cobrador_id'))::text,true);
-DO $rls_lector$
-BEGIN
-  IF radar.rol_actual() IS DISTINCT FROM 'lector' THEN
-    RAISE EXCEPTION 'La identidad de prueba no tiene rol lector';
-  END IF;
-  IF EXISTS (SELECT 1 FROM radar.cuarentena_demo_20261202) THEN
-    RAISE EXCEPTION 'Lector puede leer datos de cuarentena';
-  END IF;
-END $rls_lector$;
-RESET ROLE;
-
--- Simular temporalmente desactivación de cuenta.
-UPDATE radar.usuarios SET activo=false
-WHERE user_id=current_setting('bcp.test.cobrador_id')::uuid;
-
-DO $test$
-DECLARE v_id uuid; v_sql text; v_resultado text;
-BEGIN
- v_id:=current_setting('bcp.test.cobrador_id')::uuid;
- PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',v_id::text)::text,true);
- IF radar.rol_actual() IS NOT NULL THEN RAISE EXCEPTION 'Cuenta desactivada debe dar rol NULL'; END IF;
- FOREACH v_sql IN ARRAY ARRAY[
-    'SELECT radar.crear_borrador_bcp_anual(1995,2026::smallint)',
-    'SELECT radar.personalizar_demo_qr_bcp(''DESHABILITADO'',''000000000000000'')',
-    'SELECT radar.confirmar_manual_demo_qr_bcp(''TEST-DESHABILITADO'',true)'
- ] LOOP
-   v_resultado:='SIN_ERROR';
-   BEGIN EXECUTE v_sql;
-   EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_resultado=RETURNED_SQLSTATE; END;
-   IF v_resultado<>'42501' THEN RAISE EXCEPTION 'Deshabilitado no rechazado: %, %',v_sql,v_resultado; END IF;
- END LOOP;
-END $test$;
-
-ROLLBACK; -- restaura usuarios; elimina borradores de la prueba
+END $checks$;
+ROLLBACK;
