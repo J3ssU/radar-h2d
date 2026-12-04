@@ -5,8 +5,8 @@ Los cobros BCP reales y los borradores de producción quedan desactivados.
 
 ## 1. Dependencia de esquema
 
-El repositorio versiona las migraciones 000 a 008 (orden: 000, 001,
-002, 002b, 003, 004, 005, 006, 007, 008). El esquema original de
+El repositorio versiona las migraciones 000 a 009 (orden: 000, 001,
+002, 002b, 003, 004, 005, 006, 007, 008, 009). El esquema original de
 registros_gps, importaciones y organizaciones es anterior a estas
 migraciones: para una instalación nueva se necesita el esquema base
 SIN datos, o una rama Supabase que copie el esquema actual. No intentar
@@ -16,7 +16,7 @@ Una rama/proyecto Supabase puede tener coste. Se requiere autorización
 del propietario y no debe utilizarse ningún proyecto desconocido o
 producción para sembrar datos. Si la rama ya copió 000–007, verificar
 el historial antes de reaplicarlas. Ejecutar 008 solamente si no está
-instalada.
+instalada. Aplicar 009 después de 008 si está pendiente.
 
 ## 2. Configuración BCP
 
@@ -90,6 +90,8 @@ En el código (desde cada carpeta):
     npm.cmd run build
 
 npm test aplica al backend; lint:check y build al frontend.
+
+La prueba de integración de renovación usa RUN_DB_TESTS=1, DB_TEST_USER_ID y DB_TEST_USER_EMAIL con la cuenta admin o cobrador de staging. Ejecutarla únicamente con datos ficticios y la conexión local de adar_app.
 
 ## 6. Borradores, no pagos reales
 
