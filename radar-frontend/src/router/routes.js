@@ -7,6 +7,11 @@ const routes = [
     children: [
       { path: '', component: () => import('@/pages/DashboardPage.vue') },
       { path: 'cobranza', component: () => import('@/pages/CobranzaPage.vue') },
+      {
+        path: 'pagos-anuales',
+        component: () => import('@/pages/PagosAnualesPage.vue'),
+        meta: { soloCobranza: true },
+      },
       { path: 'inventario', component: () => import('@/pages/InventarioPage.vue') },
       {
         path: 'usuarios',

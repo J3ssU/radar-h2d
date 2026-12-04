@@ -7,6 +7,7 @@
           <q-route-tab to="/" exact label="Panel" />
           <q-route-tab to="/inventario" label="Inventario" />
           <q-route-tab to="/cobranza" label="Cobranza" />
+          <q-route-tab v-if="puedeRenovar" to="/pagos-anuales" label="Anualidades BCP" />
           <q-route-tab v-if="esAdmin" to="/usuarios" label="Usuarios" />
         </q-tabs>
         <q-btn flat no-caps icon="account_circle" :label="sesion?.email" class="gt-sm q-ml-sm">
@@ -33,7 +34,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { cerrarSesion, esAdmin, rol, sesion } from '@/utils/sesion'
+import { cerrarSesion, esAdmin, rol, sesion, puedeRenovar } from '@/utils/sesion'
 
 const router = useRouter()
 const ROLES = { admin: 'Administrador', cobrador: 'Cobrador', lector: 'Lector' }
