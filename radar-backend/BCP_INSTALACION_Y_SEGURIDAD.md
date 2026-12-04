@@ -43,7 +43,7 @@ listo para cobrar por tener solo las tablas.
    psql "$env:MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ".\migrations\006_bcp_anualidades_y_demo.sql"
    \`\`\`
 
-4. Ejecutar \`psql "$env:MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ".\migrations\007_bcp_verificaciones.sql"\`
+4. Ejecutar \`psql "$env:MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ".\verificaciones\verificar_bcp.sql"\`
    y \`npm.cmd test\`. Probar también una sesión real \`admin\`, \`cobrador\`
    y \`lector\` en la API y en el navegador. Si falta \`psql\`, instalar
    cliente PostgreSQL; no ejecutar SQL como usuario \`radar_app\`.
@@ -118,7 +118,7 @@ En \`radar-backend\`:
 npm.cmd test
 \`\`\`
 
-El archivo \`007_bcp_verificaciones.sql\` es de **solo lectura** y verifica
+El archivo \`verificar_bcp.sql\` es de **solo lectura** y verifica
 privilegios, RLS, funciones, vistas y controles de base, sin enviar dinero.
 Los tests Node de rutas usan **mocks**, por lo que pasar 45 pruebas
 unitarias no equivale a una integración bancaria real ni a validar una
