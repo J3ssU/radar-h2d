@@ -188,7 +188,7 @@ DECLARE v_usuario uuid; v_rol text; v_r radar.registros_gps%ROWTYPE;
         v_orden uuid; v_flag text;
 BEGIN
  v_usuario:=radar.usuario_actual(); v_rol:=radar.rol_actual();
- IF v_usuario IS NULL OR v_rol NOT IN ('admin','cobrador') THEN
+ IF v_usuario IS NULL OR v_rol IS NULL OR v_rol NOT IN ('admin','cobrador') THEN
    RAISE EXCEPTION 'Acceso no autorizado' USING ERRCODE='42501';
  END IF;
  IF p_periodo IS NULL OR p_periodo NOT IN (2026,2027) THEN
@@ -226,7 +226,7 @@ CREATE OR REPLACE FUNCTION radar.personalizar_demo_qr_bcp(
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_id uuid;
 BEGIN
- IF radar.usuario_actual() IS NULL OR radar.rol_actual()<>'admin' THEN
+ IF radar.usuario_actual() IS NULL OR radar.rol_actual() IS DISTINCT FROM 'admin' THEN
   RAISE EXCEPTION 'Solo administradores' USING ERRCODE='42501';
  END IF;
  IF p_nombre IS NULL OR length(btrim(p_nombre)) NOT BETWEEN 3 AND 110 THEN
@@ -254,7 +254,7 @@ CREATE OR REPLACE FUNCTION radar.confirmar_manual_demo_qr_bcp(
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_id uuid;
 BEGIN
- IF radar.usuario_actual() IS NULL OR radar.rol_actual()<>'admin' THEN
+ IF radar.usuario_actual() IS NULL OR radar.rol_actual() IS DISTINCT FROM 'admin' THEN
   RAISE EXCEPTION 'Solo administradores' USING ERRCODE='42501';
  END IF;
  IF p_comprobado_en_bcp IS DISTINCT FROM TRUE THEN
