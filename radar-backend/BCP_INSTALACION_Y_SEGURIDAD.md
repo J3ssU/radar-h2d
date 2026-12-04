@@ -125,6 +125,8 @@ unitarias no equivale a una integración bancaria real ni a validar una
 base de prueba separada.
 
 **Estado de esta revisión**: migración 006 creada en rama de desarrollo,
+y parche de guardias contra rol NULL aplicado a Supabase real y verificado
+con una identidad sin rol;
 comparada con objetos existentes de Supabase y ejecutada allí en una
 transacción que terminó en \`ROLLBACK\` (sin persistir cambios). Los
 pasos en base de prueba independiente y pruebas extremo-a-extremo
