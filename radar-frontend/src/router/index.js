@@ -7,7 +7,7 @@ import {
 } from 'vue-router'
 
 import routes from './routes.js'
-import { esAdmin, haySesionActiva, verificarSesion } from '@/utils/sesion'
+import { esAdmin, haySesionActiva, verificarSesion, puedeRenovar } from '@/utils/sesion'
 
 /*
  * If not building with SSR mode, you can
@@ -45,6 +45,7 @@ export default defineRouter((/* { store, ssrContext } */) => {
     if (to.matched.some((r) => r.meta.requiereSesion) && !haySesionActiva.value)
       return { path: '/login', query: to.fullPath === '/' ? {} : { volver: to.fullPath } }
     if (to.path === '/login' && haySesionActiva.value) return { path: '/' }
+    if (to.matched.some((r) => r.meta.soloCobranza) && !puedeRenovar.value) return { path: '/' }
     if (to.matched.some((r) => r.meta.soloAdmin) && !esAdmin.value) return { path: '/' }
   })
 

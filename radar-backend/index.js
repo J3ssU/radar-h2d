@@ -24,6 +24,7 @@ app.use('/api/auth', auth);
 app.use('/api/usuarios', usuarios);
 app.use('/api/inventario', exigirSesion, require('./routes/inventario'));
 app.use('/api/dashboard', exigirSesion, require('./routes/dashboard'));
+app.use('/api/pagos', exigirSesion, require('./routes/pagos'));
 
 // Ruta de prueba
 app.get('/', (req, res) => {
