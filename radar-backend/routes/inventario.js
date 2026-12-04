@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const express = require('express');
 const { exigirRol } = require('../auth');
+const { imeiValido, normalizarImei } = require('../services/imei');
 
 const router = express.Router();
 const ROLES_ESCRITURA = exigirRol('admin', 'cobrador');
@@ -27,7 +28,7 @@ const COLUMNAS_RESPUESTA = `
   r.fecha_entrega::text as fecha_entrega, r.fecha_activacion::text as fecha_activacion,
   r.fecha_inicio_contrato::text as fecha_inicio_contrato,
   r.fecha_fin_contrato::text as fecha_fin_contrato,
-  r.estado_contrato, r.importe_contrato, r.notas`;
+  r.estado_contrato, r.importe_contrato, r.notas, r.xmin::text as version`;
 
 const responderError = (res, error) => {
   if (error.status) return res.status(error.status).json({ error: error.message, ...(error.detalles || {}) });
@@ -35,12 +36,6 @@ const responderError = (res, error) => {
   console.error('Error en inventario:', error.message);
   return res.status(500).json({ error: 'No se pudo completar la operación de inventario' });
 };
-
-function normalizarImei(valor) {
-  if (typeof valor !== 'string' || !/^[\d\s-]+$/.test(valor)) return null;
-  const imei = valor.replace(/[\s-]/g, '');
-  return /^\d{15}$/.test(imei) ? imei : null;
-}
 
 function normalizarFecha(valor, campo) {
   if (valor == null || valor === '') return null;
@@ -54,9 +49,40 @@ function normalizarFecha(valor, campo) {
   return valor;
 }
 
-function validarEquipo(body, crear) {
-  const imei = normalizarImei(body?.imei);
+function normalizarTexto(campo, valor) {
+  if (valor == null || valor === '') return null;
+  if (typeof valor !== 'string' || valor.trim().length > (campo === 'notas' ? 2000 : 320)) {
+    throw Object.assign(new Error(`El campo ${campo} no es válido o supera el límite`), { status: 400 });
+  }
+  return valor.trim() || null;
+}
+
+function exigirImeiValido(valor) {
+  const imei = normalizarImei(valor);
   if (!imei) throw Object.assign(new Error('El IMEI debe tener 15 dígitos'), { status: 400 });
+  if (!imeiValido(imei)) {
+    throw Object.assign(new Error('El IMEI no es válido: el dígito de control no coincide. Revisa que lo hayas escrito bien.'), { status: 400 });
+  }
+  return imei;
+}
+
+// Solo valida los campos que llegan en la petición (los ausentes no se tocan).
+function validarCambios(body) {
+  const cambios = {};
+  if (body?.imei !== undefined) {
+    const imei = normalizarImei(body.imei);
+    if (!imei) throw Object.assign(new Error('El IMEI debe tener 15 dígitos'), { status: 400 });
+    cambios.imei = imei;
+  }
+  for (const campo of CAMPOS_TEXTO) if (body?.[campo] !== undefined) cambios[campo] = normalizarTexto(campo, body[campo]);
+  for (const campo of ['fecha_entrega', 'fecha_activacion']) {
+    if (body?.[campo] !== undefined) cambios[campo] = normalizarFecha(body[campo], campo);
+  }
+  return cambios;
+}
+
+function validarEquipo(body, crear) {
+  const imei = exigirImeiValido(body?.imei);
 
   let organizacionId = null;
   if (crear) {
@@ -68,15 +94,7 @@ function validarEquipo(body, crear) {
 
   const equipo = { imei };
   for (const campo of CAMPOS_TEXTO) {
-    const valor = body[campo];
-    if (valor == null || valor === '') {
-      equipo[campo] = null;
-      continue;
-    }
-    if (typeof valor !== 'string' || valor.trim().length > (campo === 'notas' ? 2000 : 320)) {
-      throw Object.assign(new Error(`El campo ${campo} no es válido o supera el límite`), { status: 400 });
-    }
-    equipo[campo] = valor.trim() || null;
+    equipo[campo] = normalizarTexto(campo, body[campo]);
   }
   for (const campo of CAMPOS_FECHA) equipo[campo] = normalizarFecha(body[campo], campo);
 
@@ -262,30 +280,53 @@ router.post('/equipos', ROLES_ESCRITURA, async (req, res) => {
 router.put('/equipos/:id', ROLES_ESCRITURA, async (req, res) => {
   if (!/^\d{1,12}$/.test(req.params.id)) return res.status(400).json({ error: 'Identificador no válido' });
   try {
-    const { equipo } = validarEquipo(req.body, false);
+    const version = req.body?.version;
+    if (typeof version !== 'string' || !/^\d{1,12}$/.test(version)) {
+      throw Object.assign(new Error('Falta la versión del equipo. Vuelve a abrirlo antes de guardar.'), { status: 400 });
+    }
+    const pedidos = validarCambios(req.body);
     const confirmar = req.body?.confirmar_duplicado === true;
     const resultado = await transaccion(req.db, async (client) => {
-      const duplicados = await comprobarDuplicados(client, equipo.imei, req.params.id, confirmar);
-      const anterior = await client.query(
-        `select ${CAMPOS_EDITABLES.join(', ')}
+      const actual = await client.query(
+        `select xmin::text as version, ${CAMPOS_EDITABLES.map((c) => (c.startsWith('fecha_') ? `${c}::text as ${c}` : c)).join(', ')}
          from radar.registros_gps where id = $1 for update`,
         [req.params.id],
       );
-      if (!anterior.rows.length) throw Object.assign(new Error('No existe ese equipo'), { status: 404 });
-      const set = CAMPOS_EDITABLES.map((campo, i) => `${campo} = $${i + 1}`).join(', ');
+      if (!actual.rows.length) throw Object.assign(new Error('No existe ese equipo'), { status: 404 });
+      const { version: versionActual, ...anterior } = actual.rows[0];
+      if (versionActual !== version) {
+        throw Object.assign(new Error('Alguien más modificó este equipo mientras lo editabas. Se recargaron los datos actuales; revisa y vuelve a aplicar tus cambios.'), {
+          status: 409,
+          detalles: { conflicto_version: true },
+        });
+      }
+      const cambios = Object.fromEntries(Object.entries(pedidos).filter(([c, v]) => v !== anterior[c]));
+      if (!Object.keys(cambios).length) return { id: Number(req.params.id), sin_cambios: true, duplicados: [], version: versionActual };
+      // El IMEI solo se valida con Luhn si se está cambiando: los antiguos mal digitados no bloquean otras ediciones.
+      let duplicados = [];
+      if (cambios.imei !== undefined) {
+        exigirImeiValido(cambios.imei);
+        duplicados = await comprobarDuplicados(client, cambios.imei, req.params.id, confirmar);
+      }
+      const campos = Object.keys(cambios);
+      const set = campos.map((campo, i) => `${campo} = $${i + 1}`).join(', ');
       const { rows } = await client.query(
         `update radar.registros_gps set ${set}
-         where id = $${CAMPOS_EDITABLES.length + 1}
-         returning id, ${CAMPOS_EDITABLES.join(', ')}`,
-        [...CAMPOS_EDITABLES.map((campo) => equipo[campo]), req.params.id],
+         where id = $${campos.length + 1}
+         returning id, xmin::text as version`,
+        [...campos.map((c) => cambios[c]), req.params.id],
       );
       await client.query(
         `insert into radar.historial_equipos
            (registro_id, usuario_id, usuario_email, accion, anterior, nuevo)
          values ($1, $2, $3, 'edicion', $4::jsonb, $5::jsonb)`,
-        [req.params.id, req.usuario.id, req.usuario.email, JSON.stringify(anterior.rows[0]), JSON.stringify(rows[0])],
+        [
+          req.params.id, req.usuario.id, req.usuario.email,
+          JSON.stringify(Object.fromEntries(campos.map((c) => [c, anterior[c]]))),
+          JSON.stringify(cambios),
+        ],
       );
-      return { id: rows[0].id, duplicados };
+      return { id: rows[0].id, duplicados, version: rows[0].version };
     });
     res.json(resultado);
   } catch (error) {

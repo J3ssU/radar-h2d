@@ -144,7 +144,7 @@
                   label="IMEI"
                   inputmode="numeric"
                   maxlength="17"
-                  :rules="[(v) => /^\d{15}$/.test(String(v || '').replace(/[ -]/g, '')) || 'Debe tener 15 dígitos']"
+                  :rules="[reglaImei]"
                   @update:model-value="duplicadosConfirmacion = []"
                 />
               </div>
@@ -224,6 +224,7 @@
 import { BrowserMultiFormatReader } from '@zxing/browser'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { get, post, put } from '@/utils/api'
+import { extraerImei, limpiarImei, imeiValido as esImeiValido, mensajeImei } from '@/utils/imei'
 
 const lector = new BrowserMultiFormatReader()
 const video = ref(null)
@@ -254,13 +255,17 @@ const FORM_VACIO = () => ({
 })
 const form = reactive(FORM_VACIO())
 const opcionesOrganizacion = computed(() => organizaciones.value.map((o) => ({ label: o.nombre, value: o.id })))
-const imeiValido = computed(() => /^\d{15}$/.test(String(imeiBusqueda.value || '').replace(/[ -]/g, '')))
+const imeiValido = computed(() => esImeiValido(imeiBusqueda.value))
+const versionEquipo = ref(null)
+const imeiOriginal = ref('')
+// Un IMEI antiguo ya guardado (aunque sea raro) no bloquea editar otros datos; uno nuevo o cambiado sí se valida.
+const reglaImei = (v) => (equipoId.value && limpiarImei(v) === imeiOriginal.value) || mensajeImei(v)
 
 async function buscar() {
   error.value = ''
   exito.value = ''
   if (!imeiValido.value) {
-    error.value = 'El IMEI debe tener 15 dígitos.'
+    error.value = mensajeImei(imeiBusqueda.value) === true ? '' : `${mensajeImei(imeiBusqueda.value)}.`
     return
   }
   buscando.value = true
@@ -277,6 +282,7 @@ async function buscar() {
 
 function abrirNuevo() {
   equipoId.value = null
+  versionEquipo.value = null
   Object.assign(form, FORM_VACIO(), { imei: imeiBusqueda.value.replace(/[ -]/g, '') })
   buscarCliente.value = ''
   clientes.value = []
@@ -290,6 +296,8 @@ async function editar(id) {
   try {
     const { equipo } = await get(`/equipos/${id}`, {}, 'inventario')
     equipoId.value = equipo.id
+    versionEquipo.value = equipo.version
+    imeiOriginal.value = limpiarImei(equipo.imei)
     Object.assign(form, FORM_VACIO(), equipo, { importe_contrato: equipo.importe_contrato ?? '' })
     buscarCliente.value = equipo.nombre_cliente || ''
     clientes.value = []
@@ -331,17 +339,25 @@ async function guardar(confirmarDuplicado) {
   duplicadosConfirmacion.value = []
   try {
     const datos = { ...form, confirmar_duplicado: confirmarDuplicado }
+    if (equipoId.value) datos.version = versionEquipo.value
     const resultado = equipoId.value
       ? await put(`/equipos/${equipoId.value}`, datos, 'inventario')
       : await post('/equipos', datos, 'inventario')
     const mensaje = equipoId.value ? 'Cambios guardados.' : `Equipo #${resultado.id} registrado.`
-    exito.value = resultado.duplicados?.length
+    if (resultado.sin_cambios) exito.value = 'No había cambios que guardar.'
+    else exito.value = resultado.duplicados?.length
       ? `${mensaje} Se guardó con IMEI repetido, como confirmaste.`
       : mensaje
     formularioAbierto.value = false
     if (imeiValido.value) await buscar()
   } catch (e) {
-    if (e.status === 409 && Array.isArray(e.detalles?.duplicados)) {
+    if (e.status === 409 && e.detalles?.conflicto_version) {
+      // Otra persona editó el equipo: recargamos lo actual para que revise y reaplique sus cambios.
+      const id = equipoId.value
+      formularioAbierto.value = false
+      await editar(id)
+      errorFormulario.value = e.message
+    } else if (e.status === 409 && Array.isArray(e.detalles?.duplicados)) {
       duplicadosConfirmacion.value = e.detalles.duplicados
     } else {
       errorFormulario.value = e.message
@@ -369,7 +385,10 @@ async function abrirCamara() {
   try {
     controlesCamara.value = await lector.decodeFromVideoDevice(undefined, video.value, (resultado) => {
       if (!resultado) return
-      imeiBusqueda.value = resultado.getText().trim()
+      // Lecturas con dígitos de más/menos o dígito de control malo se ignoran y la cámara sigue buscando.
+      const imei = extraerImei(resultado.getText())
+      if (!imei) return
+      imeiBusqueda.value = imei
       detenerCamara()
       camaraAbierta.value = false
       buscar()
