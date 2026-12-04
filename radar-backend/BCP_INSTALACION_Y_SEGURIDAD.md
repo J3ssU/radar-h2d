@@ -20,6 +20,27 @@ No interpretar `estado_renovacion='COBRAR'` como una deuda verificada.
   `radar.personalizar_demo_qr_bcp` y `radar.confirmar_manual_demo_qr_bcp`;
 - RLS y privilegios restringidos a `radar_app`.
 
+### Fuente oficial y registro en Supabase
+
+La fuente versionada oficial de esta estructura es
+`radar-backend/migrations/006_bcp_anualidades_y_demo.sql`. En el historial del
+proyecto `Radar_H2D`, la migración ya figura registrada como
+`20261204183208 / 006_bcp_anualidades_y_demo`. **No volver a aplicar ni volver
+a registrar 006** en ese proyecto.
+
+El historial también conserva tres migraciones BCP previas, aplicadas por
+separado antes de consolidar la fuente versionada:
+
+- `20261203035420 / modulo_pagos_anuales_bcp_base_segura_20261202`
+- `20261203035513 / funcion_crear_borrador_anual_bcp_20261202`
+- `20261204051413 / demo_universitaria_qr_bcp_un_boliviano_aislada_20261204`
+
+Son entradas históricas distintas; no son otra copia de 006 ni deben
+reproducirse sobre la base actual. Para cambios futuros, crear una migración
+nueva (007, luego 008, etc.) y dejar inmutables los archivos ya registrados.
+El historial de Supabase indica qué se aplicó; el archivo SQL del repositorio
+es la fuente versionada para revisar y reconstruir la estructura.
+
 Dependencias: primero aplicar en orden las migraciones 000 a 005 del proyecto y
 tener `radar.registros_gps` / `radar.organizaciones` preparadas. La
 tabla `radar.cuarentena_demo_20261202` se define si falta, **pero los 224
@@ -130,12 +151,22 @@ Los tests Node de rutas usan **mocks**, por lo que pasar 45 pruebas
 unitarias no equivale a una integración bancaria real ni a validar una
 base de prueba separada.
 
-**Estado de esta revisión**: migración 006 creada en rama de desarrollo.
-El parche del rol NULL ya está aplicado en Supabase real y una cuenta sin rol
-obtuvo rechazo 42501 en las tres funciones. El esquema está documentado,
-y parche de guardias contra rol NULL aplicado a Supabase real y verificado
-con una identidad sin rol;
-comparada con objetos existentes de Supabase y ejecutada allí en una
-transacción que terminó en `ROLLBACK` (sin persistir cambios). Los
-pasos en base de prueba independiente y pruebas extremo-a-extremo
-siguen pendientes.
+## Estado de la revisión del 4 de diciembre de 2026
+
+- Comparé 006 con el proyecto Supabase `Radar_H2D`: columnas, restricciones,
+  índices, políticas, definiciones de vistas y funciones, `search_path` y
+  permisos de ejecución coinciden con el archivo versionado.
+- Las dos vistas tienen `security_invoker=true`. Las tres funciones usan
+  `SECURITY DEFINER`, fijan `search_path` vacío, solo conceden `EXECUTE` a
+  `radar_app` y rechazan una identidad sin rol (`NULL`). El verificador de
+  solo lectura `verificar_bcp.sql` terminó sin errores.
+- El historial remoto ya registra 006 con el nombre y versión indicados
+  arriba; no hice una segunda aplicación. La tabla de cuarentena conserva sus
+  224 registros en este proyecto; esa información no está incluida en 006.
+- **Observación de permisos:** la política `lectura_cuarentena_operativa`
+  permite leer la cuarentena cuando `rol_actual()` no es nulo, lo que incluye
+  el rol `lector`. La vista de candidatos sí limita la consulta a `admin` y
+  `cobrador`, pero conviene decidir si la tabla de cuarentena también debe
+  excluir a `lector` y añadir esa comprobación al verificador de staging.
+- Sigue pendiente validar 000–006 en una base de staging independiente y
+  ejecutar allí `test_bcp_roles_staging.sql` y las pruebas de punta a punta.
