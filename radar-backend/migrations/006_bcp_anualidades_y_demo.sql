@@ -17,10 +17,10 @@ END $$;
 -- Dependencia de seleccion de candidatos: esquema versionado; la cuarentena
 -- existente conserva sus filas y el CREATE IF NOT EXISTS no las altera.
 CREATE TABLE IF NOT EXISTS radar.cuarentena_demo_20261202 (
-  registro_id bigint PRIMARY KEY REFERENCES radar.registros_gps(id) ON DELETE RESTRICT,
+  registro_id bigint PRIMARY KEY,
   motivos text[] NOT NULL,
   registro_original jsonb NOT NULL,
-  estado text NOT NULL DEFAULT 'pendiente',
+  estado text NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','validado')),
   observaciones text,
   archivado_en timestamptz NOT NULL DEFAULT now(),
   revisado_en timestamptz
