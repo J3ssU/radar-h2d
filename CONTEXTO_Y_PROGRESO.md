@@ -152,3 +152,7 @@ Detalles técnicos relevantes:
 ### Respaldo de la estructura de la base (03/12)
 - `radar-backend/migrations/000_rol_radar_app_y_acceso.sql` reconstruye el rol `radar_app` (sin contraseña), `usuarios`, `historial_permisos`, `usuario_actual()`, `rol_actual()`, `asignar_acceso()`, permisos y políticas RLS. Es idempotente y se ejecuta antes de `001` y `002b`. Tras correrlo en un proyecto nuevo: `alter role radar_app with password '...'`.
 - Aún sin versionar: tablas de cuarentena/archivo/auditoría/respaldo del 19/11 y 02/12, módulo BCP (`bcp_*`, `pagos_confirmados`, `solicitudes_cobro`, `crear_borrador_bcp_anual`) y la estructura base de `registros_gps`, `organizaciones`, `importaciones`, `historial_mensual`. Los datos no se respaldan con migraciones: usar los respaldos de Supabase o `pg_dump`.
+
+### Pruebas por HTTPS con túnel de Cloudflare (10/12)
+- `TUNEL_CLOUDFLARE.md` explica cómo abrir la app desde el teléfono con `cloudflared tunnel --url http://localhost:9200` (un solo túnel hacia el frontend). El servidor de desarrollo acepta `*.trycloudflare.com` y reenvía `/api` al backend local; `utils/config.js` usa el mismo origen cuando no se abre desde localhost. Solo para pruebas, no es producción.
+

@@ -75,6 +75,16 @@ export default defineConfig((/* ctx */) => {
       // vueDevtools: true,
       // https: true,
       open: true, // opens browser window automatically
+      // Permite abrir la app por un túnel de Cloudflare (ver TUNEL_CLOUDFLARE.md).
+      allowedHosts: ['.trycloudflare.com'],
+      // Con un solo túnel hacia el frontend, /api se reenvía al backend local.
+      proxy: {
+        '/api': {
+          target: 'http://localhost:3000',
+          // El backend solo acepta el origen local; el navegador ya está autenticado por la sesión.
+          headers: { Origin: 'http://localhost:9200' },
+        },
+      },
     },
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#framework
